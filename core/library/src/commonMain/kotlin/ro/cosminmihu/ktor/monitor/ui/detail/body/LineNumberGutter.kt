@@ -3,10 +3,8 @@ package ro.cosminmihu.ktor.monitor.ui.detail.body
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -27,7 +25,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import kotlin.math.max
 
@@ -49,6 +50,11 @@ internal val LocalMaxLineNumber = compositionLocalOf { 0 }
  * line number is positioned together with the content in a single layout pass
  * and follows it pixel-perfectly during expand / collapse animations (no
  * lag from a separate gutter measurement).
+ *
+ * The divider is sized from the measured row height. Do not replace this with
+ * `Row(Modifier.height(IntrinsicSize.Min))`: the intrinsic pass packs the full
+ * unwrapped text width into [Constraints], which throws for widths of 2^18 px
+ * and above (e.g. minified JSON or a base64 value on a single line).
  */
 @Composable
 internal fun CodeLine(
@@ -64,25 +70,39 @@ internal fun CodeLine(
     val maxLine = LocalMaxLineNumber.current
     val digits = max(maxLine.toString().length, lineNumber.toString().length)
     val label = lineNumber.toString().padStart(digits)
-    Row(modifier = modifier.height(IntrinsicSize.Min)) {
-        Text(
-            text = label,
-            color = gutterColor,
-            fontFamily = FontFamily.Monospace,
-            fontSize = fontSize,
-            textAlign = TextAlign.End,
-            softWrap = false,
-            modifier = Modifier
-                .widthIn(min = cellWidth)
-                .padding(horizontal = horizontalPadding),
-        )
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(dividerColor),
-        )
-        content()
+    Layout(
+        modifier = modifier,
+        content = {
+            Text(
+                text = label,
+                color = gutterColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = fontSize,
+                textAlign = TextAlign.End,
+                softWrap = false,
+                modifier = Modifier
+                    .widthIn(min = cellWidth)
+                    .padding(horizontal = horizontalPadding),
+            )
+            Box(modifier = Modifier.background(dividerColor))
+            Row(content = content)
+        },
+    ) { (gutterMeasurable, dividerMeasurable, contentMeasurable), constraints ->
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val dividerWidth = 1.dp.roundToPx()
+
+        val gutter = gutterMeasurable.measure(looseConstraints)
+        val contentX = gutter.width + dividerWidth
+        val body = contentMeasurable.measure(looseConstraints.offset(horizontal = -contentX))
+
+        val height = constraints.constrainHeight(max(gutter.height, body.height))
+        val divider = dividerMeasurable.measure(Constraints.fixed(dividerWidth, height))
+
+        layout(constraints.constrainWidth(contentX + body.width), height) {
+            gutter.placeRelative(0, 0)
+            divider.placeRelative(gutter.width, 0)
+            body.placeRelative(contentX, 0)
+        }
     }
 }
 
