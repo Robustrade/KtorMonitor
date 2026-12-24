@@ -15,7 +15,7 @@ plugins {
 
 allprojects {
     group = "robustrade"
-    version = "1.14.3"
+    version = "1.14.4"
 }
 
 subprojects {
